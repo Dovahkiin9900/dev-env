@@ -1,0 +1,10 @@
+/result
+/result-*
+*.swp
+*.swo
+*~
+.env
+.zshrc.local
+*.userdb/
+configs/rime/build/
+configs/rime/sync/

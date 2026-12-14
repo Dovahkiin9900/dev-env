@@ -1,135 +1,47 @@
-# Ubuntu 开发环境安装
+# dev-env
 
-这个仓库只提供一次性的 Ubuntu 环境安装脚本，不接管用户的 Shell、tmux 或 Neovim 配置。
+Ubuntu 个人开发环境。Nix 和独立版 Home Manager 安装用户软件，Git 同步可直接编辑的配置，不需要换成 NixOS。支持 x86_64 Ubuntu 22.04、26.04、26.10，按 `/etc/os-release` 选择版本。
 
-## 使用方式
-
-在 Ubuntu 上执行：
+## 首次部署
 
 ```bash
-chmod +x setup.sh
+git clone https://github.com/Dovahkiin9900/dotfiles.git ~/dev-env
+cd ~/dev-env
+./setup.sh --plan
 ./setup.sh
 ```
 
-脚本会：
+使用普通用户运行。脚本按需通过 sudo 安装缺少的 APT 包，不换源、不生成 SSH 密钥。没有 Nix 时会询问是否运行官方多用户安装器；若提示找不到 Nix，请新开终端再运行一次原命令。首次构建需要访问 GitHub 和 Nix 缓存。
 
-1. 根据 Ubuntu 版本和版本代号配置中科大软件源。
-2. 直接写入对应格式的中科大源并执行 `apt-get update`。
-3. 安装 Neovim、lazygit、ripgrep、fd、pnpm、zoxide、starship、tmux 和剪贴板工具。
-4. 询问是否生成 SSH key。
+| 命令 | 用途 |
+| --- | --- |
+| `./setup.sh --plan` | 查看系统版本、APT 清单和仓库位置，无需 Nix |
+| `./setup.sh --check` | 求值三个配置，检查依赖和链接源，不安装软件 |
+| `./setup.sh --build` | 构建当前用户环境，不激活 |
+| `./setup.sh --switch` | 重建并激活，不安装系统包或初始化雾凇 |
+| `./setup.sh --backup` | 完整部署，允许备份冲突文件，先阅读下方迁移说明 |
 
-## 软件
+## 已有环境迁移
 
-| 软件 | 简介 | 官方链接 |
-|---|---|---|
-| [Neovim](https://neovim.io/) | 可扩展的终端编辑器 | [neovim.io](https://neovim.io/) |
-| [lazygit](https://github.com/jesseduffield/lazygit) | Git 终端界面 | [GitHub](https://github.com/jesseduffield/lazygit) |
-| [ripgrep](https://github.com/BurntSushi/ripgrep) | 快速全文搜索工具 | [GitHub](https://github.com/BurntSushi/ripgrep) |
-| [fd](https://github.com/sharkdp/fd) | 更易用的文件查找工具 | [GitHub](https://github.com/sharkdp/fd) |
-| [pnpm](https://pnpm.io/) | Node.js 包管理器 | [pnpm.io](https://pnpm.io/) |
-| [zoxide](https://github.com/ajeetdsouza/zoxide) | 更智能的目录跳转工具 | [GitHub](https://github.com/ajeetdsouza/zoxide) |
-| [starship](https://starship.rs/) | 跨 Shell 的命令提示符 | [starship.rs](https://starship.rs/) |
-| [tmux](https://github.com/tmux/tmux) | 终端复用器 | [GitHub](https://github.com/tmux/tmux) |
-| [xclip](https://github.com/astrand/xclip) | X11 剪贴板命令行工具 | [GitHub](https://github.com/astrand/xclip) |
-| [wl-clipboard](https://github.com/bugaevc/wl-clipboard) | Wayland 剪贴板命令行工具 | [GitHub](https://github.com/bugaevc/wl-clipboard) |
-| [Node.js](https://nodejs.org/) | JavaScript 运行环境，pnpm 需要它 | [nodejs.org](https://nodejs.org/) |
-| [npm](https://www.npmjs.com/) | Node.js 默认包管理器 | [npmjs.com](https://www.npmjs.com/) |
-| [百度输入法](https://srf.baidu.com/) | 中文输入法，需手动安装 | [官网](https://srf.baidu.com/) |
+1. 先用 Git 或独立备份保存原配置，核对 [文件映射](configs/links.json)。脚本不自动合并旧配置。默认遇到内容不同的普通文件会停止激活；APT 安装等较早的步骤不会撤销。
+2. 如果原配置有需要保留的修改，先合入 `configs/`。确认后用 `./setup.sh --backup`，备份位于原文件旁，后缀为 `.dev-env-时间戳`。旧版 Oh My Tmux 主链接也会备份。遇到其他冲突软链接请先检查并手动移走，不要覆盖来源文件。
+3. 没有 `~/.zshrc` 时脚本使用 [Zsh 入口](configs/zsh/zshrc)。已有文件不会被替换。建议将 Conda、专属路径等移到 `~/.zshrc.local`，备份原 `.zshrc`，再用该入口替换，避免重复加载 Oh My Zsh。脚本不改变默认登录 Shell。
+4. 启动 Fcitx5 并添加 Rime，重新部署雾凇。已有 `~/.local/share/fcitx5/rime` 但缺少 `rime_ice.schema.yaml` 时，脚本不会覆盖目录，请先备份、迁移个人内容。首次启动 `nvim` 需要联网安装 lazy.nvim 和插件。按 [验收清单](Todo.md) 检查。
 
-SSH key 可以直接通过参数选择：
+## 日常同步
 
-```bash
-./setup.sh --ssh       # 生成 ~/.ssh/id_ed25519；已有则跳过
-./setup.sh --no-ssh    # 跳过 SSH key
-```
+链接使用 `mkOutOfStoreSymlink`。修改 `~/.config/ghostty/config.ghostty` 后，在 `~/dev-env` 运行 `lazygit` 查看、提交并推送。其他机器 `git pull --ff-only` 后重载应用即可。编辑器若用新文件替换了链接，用 `readlink -f` 核对，先合并差异再重新部署。不要移动已激活的仓库。
 
-非交互执行时默认跳过 SSH key，需要生成时使用 `--ssh`。
+新增文件时在 `configs/` 创建源文件，并更新 `configs/links.json`。键为相对家目录的目标，值为相对 `configs/` 的源文件。只在有差异时新增覆盖文件，例如 `configs/ubuntu-22.04/ghostty/config.ghostty`。修改映射、软件清单或新增覆盖后运行 `./setup.sh --check` 和 `./setup.sh --switch`。脚本以实际仓库路径、当前用户和家目录求值，请不要直接运行无参数的 `home-manager switch`。
 
-脚本不会修改：
+## 软件与边界
 
-- `~/.zshrc`
-- `~/.bashrc`
-- `~/.tmux.conf`
-- `~/.tmux.conf.local`
-- `~/.config/nvim/`
-- 已有 SSH 私钥
+- [软件清单](modules/packages.nix)：Git、lazygit、Neovim、tmux、Ghostty、Gohu Nerd Font、Zsh、zoxide、Starship、Node.js、pnpm 等。Starship 仅安装，不覆盖 robbyrussell 主题。Git 使用本机身份配置。
+- [Zsh 片段](configs/zsh/shell.zsh)：保留 `~/.local/bin`、Oh My Zsh 的 Git 插件和主题。根据命令是否可用启用 pnpm 路径与 zoxide。机器专用设置不进入 Git。
+- APT 管理构建依赖、Fcitx5、Rime 和系统 Zsh，仅 VMware 安装 `open-vm-tools-desktop`。不自动卸载已有软件。用 `type -a` 检查同名命令优先级。
+- 只跟踪 Rime 自定义设置，不同步学习数据。Oh My Tmux 主文件来自锁定的上游版本，只编辑 `tmux.conf.local`。不接管 RSCode、Conda 或 SSH 密钥。
+- Home Manager、其 Nixpkgs 输入及 Oh My Tmux 由 `flake.lock` 锁定。升级时修改 `flake.nix` 中对应的上游提交，再用 `nix --extra-experimental-features 'nix-command flakes' flake lock` 刷新锁文件，检查差异并重新构建。APT 与插件下载不由此锁文件控制。
 
-## 百度输入法
+## 恢复
 
-手动安装步骤见 [`install.md`](install.md)。
-
-## 手动加入 tmux 配置
-
-配置片段位于 [`configs/tmux.conf`](configs/tmux.conf)。
-
-把它的内容加入以下任意一个文件：
-
-```text
-~/.tmux.conf
-```
-
-或者使用 Oh My Tmux 时加入：
-
-```text
-~/.tmux.conf.local
-```
-
-它包含：
-
-- `set -g mouse on`：启用鼠标。
-- `set -g set-clipboard on`：启用 tmux 与终端的剪贴板同步。
-- 鼠标拖选后松开，或在复制模式中按 `y`：使用 Wayland 的 `wl-copy` 或 X11 的 `xclip` 写入系统剪贴板。
-
-把片段放在配置文件末尾，避免后续绑定覆盖它。在本机 Ubuntu 桌面中，拖选后可到其他应用按 `Ctrl+V` 验证。
-
-加入后重新加载：
-
-```bash
-tmux source-file ~/.tmux.conf
-```
-
-如果使用 `~/.tmux.conf.local`，仍然执行上面的命令即可。
-
-## 手动加入 Neovim 配置
-
-配置片段位于 [`manual/nvim-options.lua`](manual/nvim-options.lua)。
-
-把其中两行加入：
-
-```text
-~/.config/nvim/lua/config/options.lua
-```
-
-如果使用 LazyVim，目标文件通常就是这个文件；文件不存在时创建它。
-
-加入内容：
-
-```lua
-vim.opt.mouse = "a"
-vim.opt.clipboard = "unnamedplus"
-```
-
-作用是：
-
-- `vim.opt.mouse = "a"`：在 Neovim 中启用鼠标。
-- `vim.opt.clipboard = "unnamedplus"`：让 Neovim 使用系统剪贴板。
-
-## SSH key
-
-使用 `--ssh` 后，脚本只在下面的私钥不存在时生成：
-
-```text
-~/.ssh/id_ed25519
-```
-
-已有私钥不会被覆盖。生成后把下面文件的内容添加到 GitHub 或其他 Git 服务：
-
-```text
-~/.ssh/id_ed25519.pub
-```
-
-## APT 源
-
-Ubuntu 24.04 及更新版本使用 deb822 格式的 `ubuntu.sources`；旧版本使用传统的 `sources.list` 格式。
-
-脚本不会备份 APT 源。它会清理旧版本脚本留下的 `*.disabled-by-dotfiles` 文件，避免 APT 报无效扩展名警告。
+用 `home-manager generations` 查看历史版本，执行对应 `/nix/store/...-home-manager-generation/activate` 恢复已构建的用户环境。仓库中可写配置的内容需用 Git 单独恢复。恢复首次部署前的独立文件时先撤销 Home Manager 对该路径的管理，再把备份移回；APT 和本机 Zsh 入口不随环境版本回滚。

@@ -1,0 +1,8 @@
+if [[ -r $HOME/.nix-profile/etc/profile.d/hm-session-vars.sh ]]; then
+  source "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh"
+fi
+if [[ -r $HOME/.config/dev-env/shell.zsh ]]; then
+  source "$HOME/.config/dev-env/shell.zsh"
+elif [[ -r $HOME/.zshrc.local ]]; then
+  source "$HOME/.zshrc.local"
+fi

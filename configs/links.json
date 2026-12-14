@@ -1,0 +1,16 @@
+{
+  ".config/dev-env/shell.zsh": "zsh/shell.zsh",
+  ".config/ghostty/config.ghostty": "ghostty/config.ghostty",
+  ".config/tmux/tmux.conf.local": "tmux/tmux.conf.local",
+  ".config/nvim/init.lua": "nvim/init.lua",
+  ".config/nvim/lazyvim.json": "nvim/lazyvim.json",
+  ".config/nvim/lazy-lock.json": "nvim/lazy-lock.json",
+  ".config/nvim/stylua.toml": "nvim/stylua.toml",
+  ".config/nvim/.neoconf.json": "nvim/.neoconf.json",
+  ".config/nvim/lua/config/lazy.lua": "nvim/lua/config/lazy.lua",
+  ".config/nvim/lua/config/keymaps.lua": "nvim/lua/config/keymaps.lua",
+  ".config/nvim/lua/config/autocmds.lua": "nvim/lua/config/autocmds.lua",
+  ".config/nvim/lua/config/options.lua": "nvim/lua/config/options.lua",
+  ".config/nvim/lua/plugins/dev-env.lua": "nvim/lua/plugins/dev-env.lua",
+  ".local/share/fcitx5/rime/default.custom.yaml": "rime/default.custom.yaml"
+}

@@ -1,227 +1,134 @@
 #!/usr/bin/env bash
-set -Eeuo pipefail
-
-SSH_MODE="ask"
+set -euo pipefail
 
 usage() {
-  cat <<'EOF'
-用法：
-  ./setup.sh                 安装环境，最后询问是否生成 SSH key
-  ./setup.sh --ssh           安装环境并生成 SSH key（已有则跳过）
-  ./setup.sh --no-ssh        安装环境，不生成 SSH key
-
-项目不会修改 ~/.zshrc、~/.bashrc、tmux 或 Neovim 配置。
-EOF
+  printf '%s\n' 'Usage: ./setup.sh [--plan | --check | --build | --switch] [--backup]' \
+    'Default: install system dependencies, initialize Rime and activate the user environment.' \
+    '--plan    Show the selected profile and dependencies without changing anything.' \
+    '--check   Evaluate all profiles with Nix, without building or activating.' \
+    '--build   Build this profile without installing system dependencies or activating.' \
+    '--switch  Activate this profile only. Requires Nix and an existing Rime installation.' \
+    '--backup  Let Home Manager back up conflicting files before activation.'
 }
 
-log() {
-  printf '\n==> %s\n' "$*"
-}
+mode=install
+backup=false
+for arg in "$@"; do
+  case "$arg" in
+    --plan|--check|--build|--switch)
+      if [[ $mode != install ]]; then usage >&2; exit 2; fi
+      mode=${arg#--} ;;
+    --backup) backup=true ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
 
-die() {
-  printf '错误：%s\n' "$*" >&2
-  exit 1
-}
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+export DEV_ENV_ROOT="$(pwd -P)"
+source /etc/os-release
+case "$ID:$VERSION_ID:$(uname -m)" in
+  ubuntu:22.04:x86_64|ubuntu:26.04:x86_64|ubuntu:26.10:x86_64) ;;
+  *) printf 'Unsupported platform: %s %s %s\n' "$ID" "$VERSION_ID" "$(uname -m)" >&2; exit 1 ;;
+esac
+profile="ubuntu-$VERSION_ID"
+packages=(ca-certificates curl git unzip build-essential openssh-client zsh fcitx5 fcitx5-rime librime-plugin-lua)
+if [[ $(systemd-detect-virt --vm 2>/dev/null || true) == vmware ]]; then
+  packages+=(open-vm-tools-desktop)
+fi
+printf 'Profile: %s\nRepository: %s\n' "$profile" "$DEV_ENV_ROOT"
+if [[ $mode == plan || $mode == install ]]; then
+  printf 'APT: %s\n' "${packages[*]}"
+fi
+if [[ $mode == plan ]]; then
+  printf 'Nix packages: modules/packages.nix\nManaged paths: configs/links.json\n'
+  exit 0
+fi
+if (( EUID == 0 )); then printf 'Run as your normal user, not root.\n' >&2; exit 1; fi
 
-need_command() {
-  command -v "$1" >/dev/null 2>&1 || die "缺少命令：$1"
-}
-
-run_as_root() {
-  sudo "$@"
-}
-
-parse_args() {
-  while (($#)); do
-    case "$1" in
-      --ssh) SSH_MODE="yes" ;;
-      --no-ssh) SSH_MODE="no" ;;
-      -h|--help) usage; exit 0 ;;
-      *) die "未知参数：$1" ;;
-    esac
-    shift
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+if [[ $mode == install ]]; then
+  missing=()
+  for package in "${packages[@]}"; do
+    if [[ $(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true) != installed ]]; then
+      missing+=("$package")
+    fi
   done
-}
-
-check_system() {
-  [[ -f /etc/os-release ]] || die '找不到 /etc/os-release'
-  # shellcheck disable=SC1091
-  . /etc/os-release
-  [[ "${ID:-}" == ubuntu ]] || die "只支持 Ubuntu，当前系统：${PRETTY_NAME:-未知}"
-  [[ "${EUID:-$(id -u)}" -ne 0 ]] || die '请使用普通用户运行，脚本会在需要时调用 sudo'
-  need_command sudo
-  need_command curl
-  need_command dpkg
-  need_command apt-get
-  [[ -n "${VERSION_CODENAME:-}" ]] || die '无法识别 Ubuntu 版本代号'
-
-  case "$(dpkg --print-architecture)" in
-    amd64|arm64) ;;
-    *) die "暂不支持的架构：$(dpkg --print-architecture)" ;;
-  esac
-
-  printf '系统：%s\n' "${PRETTY_NAME:-Ubuntu}"
-  printf '代号：%s\n' "$VERSION_CODENAME"
-}
-
-configure_ustc_sources() {
-  local version_id="${VERSION_ID:-}"
-  local codename="$VERSION_CODENAME"
-
-  log "配置中科大 Ubuntu 软件源（${version_id} ${codename}）"
-  # 清理旧版本脚本留下的无效文件名；APT 会扫描该目录并发出警告。
-  run_as_root rm -f -- \
-    /etc/apt/sources.list.disabled-by-dotfiles \
-    /etc/apt/sources.list.d/ubuntu.sources.disabled-by-dotfiles
-
-  if [[ "$version_id" == 24.* || "$version_id" == 25.* || "$version_id" == 26.* ]]; then
-    run_as_root tee /etc/apt/sources.list.d/ubuntu.sources >/dev/null <<EOF
-Types: deb
-URIs: https://mirrors.ustc.edu.cn/ubuntu/
-Suites: ${codename} ${codename}-updates ${codename}-backports
-Components: main restricted universe multiverse
-Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-
-Types: deb
-URIs: https://mirrors.ustc.edu.cn/ubuntu/
-Suites: ${codename}-security
-Components: main restricted universe multiverse
-Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-EOF
-    run_as_root rm -f -- /etc/apt/sources.list
-  else
-    run_as_root tee /etc/apt/sources.list >/dev/null <<EOF
-deb https://mirrors.ustc.edu.cn/ubuntu/ ${codename} main restricted universe multiverse
-deb https://mirrors.ustc.edu.cn/ubuntu/ ${codename}-updates main restricted universe multiverse
-deb https://mirrors.ustc.edu.cn/ubuntu/ ${codename}-backports main restricted universe multiverse
-deb https://mirrors.ustc.edu.cn/ubuntu/ ${codename}-security main restricted universe multiverse
-EOF
-    run_as_root rm -f -- /etc/apt/sources.list.d/ubuntu.sources
+  if (( ${#missing[@]} )); then
+    sudo apt-get update
+    sudo apt-get install --no-remove "${missing[@]}"
   fi
-}
+fi
 
-install_apt_packages() {
-  log '更新 APT 并安装基础依赖'
-  run_as_root apt-get update
-  run_as_root apt-get install -y \
-    ca-certificates curl git wget unzip xz-utils build-essential openssh-client \
-    tmux neovim ripgrep fd-find nodejs npm \
-    xclip wl-clipboard
-
-  mkdir -p "$HOME/.local/bin"
-  if ! command -v fd >/dev/null 2>&1 && command -v fdfind >/dev/null 2>&1; then
-    run_as_root ln -sfn -- "$(command -v fdfind)" /usr/local/bin/fd
-    printf '已创建 fd 命令：/usr/local/bin/fd\n'
+export PATH="$HOME/.nix-profile/bin:/nix/var/nix/profiles/default/bin:$PATH"
+if ! command -v nix >/dev/null; then
+  if [[ $mode != install || -d /nix ]]; then
+    printf 'Nix unavailable. Check your installation and reopen the terminal.\n' >&2
+    exit 1
   fi
-}
-
-install_lazygit() {
-  if command -v lazygit >/dev/null 2>&1; then
-    printf 'lazygit 已安装，跳过\n'
-    return
+  printf 'Install Nix using the official multi-user installer? [y/N] '
+  read -r choice
+  [[ $choice == [yY] ]] || exit 1
+  curl -fsSL --proto '=https' --proto-redir '=https' https://nixos.org/nix/install -o "$tmp/install-nix"
+  sh "$tmp/install-nix" --daemon
+  if ! command -v nix >/dev/null; then
+    printf 'Open a new terminal and run setup again to load Nix.\n' >&2
+    exit 1
   fi
+fi
 
-  log '安装 lazygit'
-  local arch asset latest_url version tmp
-  arch="$(dpkg --print-architecture)"
-  case "$arch" in
-    amd64) asset="x86_64" ;;
-    arm64) asset="arm64" ;;
-    *) die "lazygit 不支持的架构：$arch" ;;
-  esac
+mkdir -p "$tmp/source/configs"
+cp -R flake.nix flake.lock home.nix modules "$tmp/source/"
+cp configs/links.json "$tmp/source/configs/"
+flake="path:$tmp/source#homeConfigurations"
+nix_cmd=(nix --extra-experimental-features 'nix-command flakes')
+if [[ $mode == check ]]; then
+  "${nix_cmd[@]}" eval --impure --no-update-lock-file --json "$flake" \
+    --apply 'profiles: builtins.mapAttrs (name: profile: profile.activationPackage.drvPath) profiles'
+  exit 0
+fi
+"${nix_cmd[@]}" build --impure --no-update-lock-file --out-link "$tmp/result" \
+  "$flake.\"$profile\".activationPackage"
+if [[ $mode == build ]]; then readlink -f "$tmp/result"; exit 0; fi
 
-  latest_url="$(curl -fsSL -o /dev/null -w '%{url_effective}' \
-    https://github.com/jesseduffield/lazygit/releases/latest)"
-  version="$(printf '%s\n' "$latest_url" | sed -nE 's|.*/releases/tag/v([^/?#]+).*|\1|p')"
-  [[ -n "$version" ]] || die "无法获取 lazygit 版本（返回 URL：$latest_url）"
-
-  tmp="$(mktemp -d)"
-  trap 'rm -rf -- "$tmp"' RETURN
-  curl -fL "https://github.com/jesseduffield/lazygit/releases/download/v${version}/lazygit_${version}_Linux_${asset}.tar.gz" \
-    -o "$tmp/lazygit.tar.gz"
-  tar -xzf "$tmp/lazygit.tar.gz" -C "$tmp" lazygit
-  run_as_root install -m 0755 "$tmp/lazygit" /usr/local/bin/lazygit
-}
-
-install_pnpm() {
-  if command -v pnpm >/dev/null 2>&1; then
-    printf 'pnpm 已安装，跳过\n'
-    return
+rime="$HOME/.local/share/fcitx5/rime"
+if [[ ! -f $rime/rime_ice.schema.yaml ]]; then
+  if [[ $mode == switch || -e $rime || -L $rime ]]; then
+    printf 'Expected Rime Ice in %s. Refusing to replace an existing installation.\n' "$rime" >&2
+    exit 1
   fi
-  log '安装 pnpm'
-  run_as_root npm install --global pnpm
-}
+  git init -q "$tmp/rime"
+  git -C "$tmp/rime" fetch --depth=1 https://github.com/iDvel/rime-ice.git 88bf44d41b4f33ed2578b896e9d9606b572f7592
+  git -C "$tmp/rime" checkout -q --detach FETCH_HEAD
+  test -f "$tmp/rime/rime_ice.schema.yaml"
+  mkdir -p "${rime%/*}"
+  mv -Tn "$tmp/rime" "$rime"
+  test ! -d "$tmp/rime"
+fi
 
-install_zoxide() {
-  if command -v zoxide >/dev/null 2>&1 || [[ -x "$HOME/.local/bin/zoxide" ]]; then
-    printf 'zoxide 已安装，跳过\n'
-    return
+unset HOME_MANAGER_BACKUP_EXT HOME_MANAGER_BACKUP_COMMAND HOME_MANAGER_BACKUP_OVERWRITE
+tmux_main="$HOME/.config/tmux/tmux.conf"
+tmux_upstream="$HOME/.local/share/tmux/oh-my-tmux/.tmux.conf"
+saved_link=''
+if [[ $backup == true ]]; then
+  export HOME_MANAGER_BACKUP_EXT="dev-env-$(date +%Y%m%d-%H%M%S)"
+  printf 'Backup suffix: .%s\n' "$HOME_MANAGER_BACKUP_EXT"
+  if [[ -L $tmux_main && $tmux_main -ef $tmux_upstream ]]; then
+    saved_link="$tmux_main.$HOME_MANAGER_BACKUP_EXT"
+    [[ ! -e $saved_link && ! -L $saved_link ]] || exit 1
+    mv -T "$tmux_main" "$saved_link"
   fi
-  log '安装 zoxide'
-  curl -fsSL https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh | sh
-}
-
-install_starship() {
-  if command -v starship >/dev/null 2>&1; then
-    printf 'starship 已安装，跳过\n'
-    return
+fi
+if ! "$tmp/result/activate"; then
+  if [[ -n $saved_link && ! -e $tmux_main && ! -L $tmux_main ]]; then
+    mv -T "$saved_link" "$tmux_main"
   fi
-  log '安装 starship'
-  curl -fsSL https://starship.rs/install.sh | sh -s -- -y
-}
-
-generate_ssh_key() {
-  if [[ -f "$HOME/.ssh/id_ed25519" ]]; then
-    printf 'SSH 私钥已存在，跳过生成：%s\n' "$HOME/.ssh/id_ed25519"
-    [[ -f "$HOME/.ssh/id_ed25519.pub" ]] || ssh-keygen -y -f "$HOME/.ssh/id_ed25519" > "$HOME/.ssh/id_ed25519.pub"
-    printf '公钥：%s\n' "$HOME/.ssh/id_ed25519.pub"
-    return
-  fi
-
-  mkdir -p "$HOME/.ssh"
-  chmod 700 "$HOME/.ssh"
-  ssh-keygen -t ed25519 -f "$HOME/.ssh/id_ed25519" -N '' -C "$(id -un)@$(hostname)"
-  chmod 600 "$HOME/.ssh/id_ed25519"
-  chmod 644 "$HOME/.ssh/id_ed25519.pub"
-  printf 'SSH 公钥：%s\n' "$HOME/.ssh/id_ed25519.pub"
-  cat "$HOME/.ssh/id_ed25519.pub"
-}
-
-maybe_generate_ssh() {
-  case "$SSH_MODE" in
-    yes) generate_ssh_key ;;
-    no) printf '按参数跳过 SSH key\n' ;;
-    ask)
-      if [[ -t 0 ]]; then
-        read -r -p '是否生成 SSH key？[y/N] ' answer
-        case "$answer" in
-          y|Y|yes|YES) generate_ssh_key ;;
-          *) printf '跳过 SSH key\n' ;;
-        esac
-      else
-        printf '非交互模式，跳过 SSH key；如需生成请使用 ./setup.sh --ssh\n'
-      fi
-      ;;
-  esac
-}
-
-main() {
-  parse_args "$@"
-  check_system
-  configure_ustc_sources
-  install_apt_packages
-  install_lazygit
-  install_pnpm
-  install_zoxide
-  install_starship
-  maybe_generate_ssh
-
-  cat <<'EOF'
-
-安装完成。
-请重新打开终端，使软件安装器写入的环境变量生效。
-tmux 和 Neovim 的手动配置见 README.md。
-EOF
-}
-
-main "$@"
+  exit 1
+fi
+if [[ ! -e $HOME/.zshrc && ! -L $HOME/.zshrc ]]; then
+  cp -n configs/zsh/zshrc "$HOME/.zshrc"
+elif ! grep -Fq '.config/dev-env/shell.zsh' "$HOME/.zshrc"; then
+  printf 'Existing .zshrc preserved. See README.md for manual shell integration.\n'
+fi
+printf 'Activated. Restart Zsh and redeploy Rime in Fcitx5.\n'
