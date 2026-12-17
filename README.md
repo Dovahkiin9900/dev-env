@@ -36,9 +36,9 @@ cd ~/dev-env
 
 ## 软件与边界
 
-- [软件清单](modules/packages.nix)：Git、lazygit、Neovim、tmux、Ghostty、Gohu Nerd Font、Zsh、zoxide、Starship、Node.js、pnpm 等。Starship 仅安装，不覆盖 robbyrussell 主题。Git 使用本机身份配置。
+- [软件清单](modules/packages.nix)：lazygit、Neovim、tmux、Ghostty、Gohu Nerd Font、Zsh、zoxide、Starship、Node.js、pnpm 等。Starship 仅安装，不覆盖 robbyrussell 主题。Git 使用本机身份配置。
 - [Zsh 片段](configs/zsh/shell.zsh)：保留 `~/.local/bin`、Oh My Zsh 的 Git 插件和主题。根据命令是否可用启用 pnpm 路径与 zoxide。机器专用设置不进入 Git。
-- APT 管理构建依赖、Fcitx5、Rime 和系统 Zsh，仅 VMware 安装 `open-vm-tools-desktop`。不自动卸载已有软件。用 `type -a` 检查同名命令优先级。
+- APT 管理 Git、构建依赖、Fcitx5、Rime 和系统 Zsh，仅 VMware 安装 `open-vm-tools-desktop`。不自动卸载已有软件。用 `type -a` 检查同名命令优先级。
 - 只跟踪 Rime 自定义设置，不同步学习数据。Oh My Tmux 主文件来自锁定的上游版本，只编辑 `tmux.conf.local`。不接管 RSCode、Conda 或 SSH 密钥。
 - Home Manager、其 Nixpkgs 输入及 Oh My Tmux 由 `flake.lock` 锁定。升级时修改 `flake.nix` 中对应的上游提交，再用 `nix --extra-experimental-features 'nix-command flakes' flake lock` 刷新锁文件，检查差异并重新构建。APT 与插件下载不由此锁文件控制。
 

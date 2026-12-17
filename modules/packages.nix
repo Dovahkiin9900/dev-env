@@ -1,7 +1,7 @@
 { pkgs, ... }:
 {
   home.packages = with pkgs; [
-    git lazygit ripgrep fd
+    lazygit ripgrep fd
     tmux neovim tree-sitter
     zsh zoxide starship
     nodejs pnpm
